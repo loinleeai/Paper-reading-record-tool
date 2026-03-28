@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>论文阅读记录工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']],
+                processEscapes: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .prose pre { background-color: #f3f4f6; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
+        .prose code { background-color: #f3f4f6; padding: 0.2rem 0.4rem; border-radius: 0.25rem; font-size: 0.875em; }
+        .prose blockquote { border-left: 4px solid #e5e7eb; padding-left: 1rem; font-style: italic; color: #4b5563; }
+        .prose ul { list-style-type: disc; padding-left: 1.5rem; }
+        .prose ol { list-style-type: decimal; padding-left: 1.5rem; }
+        .prose h1 { font-size: 1.875rem; font-weight: 700; margin-top: 1.5rem; margin-bottom: 1rem; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.5rem; }
+        .prose h2 { font-size: 1.5rem; font-weight: 700; margin-top: 1.25rem; margin-bottom: 0.75rem; }
+        .prose h3 { font-size: 1.25rem; font-weight: 600; margin-top: 1rem; margin-bottom: 0.5rem; }
+        .prose p { margin-top: 0.75rem; margin-bottom: 0.75rem; line-height: 1.6; }
+        .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem; }
+        .image-item { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 0.5rem; cursor: pointer; }
+        .image-item img { width: 100%; height: 100%; object-fit: cover; }
+        .image-item:hover img { transform: scale(1.05); transition: transform 0.2s; }
+        .delete-btn { position: absolute; top: 0.5rem; right: 0.5rem; background: rgba(239, 68, 68, 0.9); color: white; border-radius: 50%; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s; }
+        .image-item:hover .delete-btn { opacity: 1; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans" x-data="paperTracker()" x-init="init()">
+    <div class="max-w-none mx-auto px-4 md:px-6">
+        <!-- Header -->
+        <header class="flex justify-between items-center mb-8 bg-white p-6 rounded-xl shadow-sm">
+            <div>
+                <h1 class="text-3xl font-bold text-indigo-700">JPR论文阅读记录工具</h1>
+                <p class="text-gray-500 mt-1">管理您的论文阅读笔记</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <button @click="exportData()" class="text-gray-500 hover:text-indigo-600 text-sm flex items-center gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-4l-4 4m0 0l-4-4m4-4V4" />
+                    </svg>
+                    导出数据
+                </button>
+                <button @click="$refs.fileInput.click()" class="text-gray-500 hover:text-indigo-600 text-sm flex items-center gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-8l-4-4m0 0l-4 4m4-4v12" />
+                    </svg>
+                    导入数据
+                </button>
+                <input type="file" x-ref="fileInput" @change="importData($event)" class="hidden" accept=".json">
+                <button @click="showModal = true" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-medium transition-colors shadow-md flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+                    </svg>
+                    新建记录
+                </button>
+            </div>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-8">
+            <!-- Paper List -->
+            <div class="flex-1 min-w-[600px]" id="paperListContainer">
+                <div class="bg-white rounded-xl shadow-sm overflow-hidden h-full">
+                    <div class="p-4 border-b bg-gray-50 flex justify-between items-center">
+                        <h2 class="font-semibold text-lg">论文列表</h2>
+                        <div class="relative">
+                            <input type="text" x-model="search" placeholder="全文搜索..." class="pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none w-64">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-2.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead class="bg-gray-50 text-gray-600 text-xs uppercase tracking-wider">
+                                <tr>
+                                    <th @click="toggleSort('title')" class="px-6 py-3 font-medium cursor-pointer hover:bg-gray-100 transition-colors min-w-[350px] w-[350px]">
+                                        论文标题
+                                        <span class="ml-1" x-show="sortBy === 'title'">
+                                            <svg x-show="sortOrder === 'asc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                                            </svg>
+                                            <svg x-show="sortOrder === 'desc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                            </svg>
+                                        </span>
+                                    </th>
+                                    <th @click="toggleSort('publishDate')" class="px-6 py-3 font-medium cursor-pointer hover:bg-gray-100 transition-colors min-w-[100px] w-[100px]">
+                                        发表时间
+                                        <span class="ml-1" x-show="sortBy === 'publishDate'">
+                                            <svg x-show="sortOrder === 'asc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                                            </svg>
+                                            <svg x-show="sortOrder === 'desc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                            </svg>
+                                        </span>
+                                    </th>
+                                    <th @click="toggleSort('author')" class="px-6 py-3 font-medium cursor-pointer hover:bg-gray-100 transition-colors min-w-[150px] w-[150px]">
+                                        作者/机构
+                                        <span class="ml-1" x-show="sortBy === 'author'">
+                                            <svg x-show="sortOrder === 'asc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                                            </svg>
+                                            <svg x-show="sortOrder === 'desc'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                            </svg>
+                                        </span>
+                                    </th>
+                                    <th class="px-6 py-3 font-medium min-w-[200px] w-[200px]">链接</th>
+                                    <th class="px-6 py-3 font-medium text-center min-w-[80px] w-[80px]">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                <template x-for="(paper, index) in filteredPapers" :key="index">
+                                    <tr @click="selectedPaper = paper" :class="{'bg-indigo-50': selectedPaper === paper}" class="hover:bg-gray-50 cursor-pointer transition-colors">
+                                        <td class="px-6 py-4 font-medium text-gray-900" x-text="paper.title"></td>
+                                        <td class="px-6 py-4 text-sm text-gray-500" x-text="paper.publishDate || '—'"></td>
+                                        <td class="px-6 py-4 text-sm text-gray-500" x-text="paper.author"></td>
+                                        <td class="px-6 py-4 text-sm">
+                                            <a :href="paper.link" target="_blank" rel="noopener noreferrer" x-show="paper.link" class="text-blue-600 hover:underline truncate block" x-text="paper.link"></a>
+                                            <span x-show="!paper.link" class="text-gray-400">—</span>
+                                        </td>
+                                        <td class="px-6 py-4 text-center">
+                                            <button @click.stop="deletePaper(index)" class="text-red-400 hover:text-red-600">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                                    <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                                                </svg>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </template>
+                                <tr x-show="filteredPapers.length === 0">
+                                    <td colspan="5" class="px-6 py-12 text-center text-gray-500 italic">
+                                        没有找到相关记录
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Resize Handle -->
+            <div class="hidden lg:block w-1 cursor-col-resize bg-gray-300 hover:bg-gray-400 transition-colors rounded-full" id="resizeHandle"></div>
+
+            <!-- Detail View -->
+            <div class="lg:w-[400px] min-w-[300px]" id="detailViewContainer">
+                <div class="bg-white rounded-xl shadow-sm p-6 sticky top-6">
+                    <div class="flex justify-between items-center mb-4 pb-2 border-b">
+                        <h2 class="font-semibold text-lg">论文详情与笔记</h2>
+                        <button x-show="selectedPaper" @click="showEditModal = true" class="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+                            编辑
+                        </button>
+                    </div>
+                    <template x-if="selectedPaper">
+                        <div>
+                            <div class="mb-4">
+                                <label class="text-xs font-bold text-gray-400 uppercase">标题</label>
+                                <p class="text-gray-900 font-medium" x-text="selectedPaper.title"></p>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="text-xs font-bold text-gray-400 uppercase">发表时间</label>
+                                    <p class="text-gray-900" x-text="selectedPaper.publishDate || '—'"></p>
+                                </div>
+                                <div>
+                                    <label class="text-xs font-bold text-gray-400 uppercase">作者/机构</label>
+                                    <p class="text-gray-900" x-text="selectedPaper.author"></p>
+                                </div>
+                            </div>
+                            <div class="mb-4" x-show="selectedPaper.link">
+                                <label class="text-xs font-bold text-gray-400 uppercase">链接</label>
+                                <a :href="selectedPaper.link" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline truncate block" x-text="selectedPaper.link"></a>
+                            </div>
+                            <div class="mb-4" x-show="selectedPaper.createdAt">
+                                <label class="text-xs font-bold text-gray-400 uppercase">创建时间</label>
+                                <p class="text-gray-500 text-sm" x-text="selectedPaper.createdAt"></p>
+                            </div>
+                            <div class="mb-4" x-show="selectedPaper.images && selectedPaper.images.length > 0">
+                                <label class="text-xs font-bold text-gray-400 uppercase">相关图片</label>
+                                <div class="mt-2 image-grid">
+                                    <template x-for="(image, imgIndex) in selectedPaper.images" :key="imgIndex">
+                                        <div class="image-item" @click="showImageModal(image)">
+                                            <img :src="image" :alt="selectedPaper.title + ' image ' + (imgIndex + 1)">
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                            <div class="mb-4">
+                                <label class="text-xs font-bold text-gray-400 uppercase">阅读笔记</label>
+                                <div class="mt-2 p-4 bg-gray-50 rounded-lg text-gray-700 text-sm prose max-w-none min-h-[300px]" x-html="renderMarkdown(selectedPaper.notes)"></div>
+                            </div>
+                        </div>
+                    </template>
+                    <template x-if="!selectedPaper">
+                        <div class="flex flex-col items-center justify-center py-20 text-gray-400">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mb-2 opacity-20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <p>请在左侧选择一篇论文查看</p>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add Modal -->
+        <div x-show="showModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+            <div class="flex items-center justify-center min-h-screen p-4">
+                <div @click="showModal = false" class="fixed inset-0 bg-black opacity-50 transition-opacity"></div>
+                <div class="bg-white rounded-2xl overflow-hidden shadow-2xl z-50 w-full max-w-4xl transform transition-all">
+                    <div class="px-6 py-4 bg-indigo-600 flex justify-between items-center text-white">
+                        <h3 class="text-xl font-bold">新建论文记录</h3>
+                        <button @click="showModal = false" class="hover:bg-indigo-700 rounded-full p-1">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                    <form @submit.prevent="addPaper()" class="p-6">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <!-- Left Column: Fields -->
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">论文标题 <span class="text-red-500">*</span></label>
+                                    <input type="text" x-model="newPaper.title" required class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">发表时间</label>
+                                        <input type="text" x-model="newPaper.publishDate" placeholder="例如：2024 或 2024-06" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">作者/机构</label>
+                                        <input type="text" x-model="newPaper.author" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">链接</label>
+                                    <input type="text" x-model="newPaper.link" placeholder="论文链接或DOI" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">相关图片</label>
+                                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-indigo-500 transition-colors cursor-pointer" @click="$refs.imageInput.click()">
+                                        <input type="file" x-ref="imageInput" @change="handleImageUpload($event)" class="hidden" accept="image/*" multiple>
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 mx-auto text-gray-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                        </svg>
+                                        <p class="text-sm text-gray-500">点击上传图片</p>
+                                        <p class="text-xs text-gray-400 mt-1">支持 JPG, PNG, GIF 格式</p>
+                                    </div>
+                                    <div x-show="newPaper.images.length > 0" class="mt-2 image-grid">
+                                        <template x-for="(image, imgIndex) in newPaper.images" :key="imgIndex">
+                                            <div class="image-item">
+                                                <img :src="image" :alt="'Image ' + (imgIndex + 1)">
+                                                <button type="button" @click.stop="removeImage(imgIndex)" class="delete-btn">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">阅读笔记 (Markdown)</label>
+                                    <textarea x-model="newPaper.notes" rows="12" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none placeholder-gray-400 font-mono text-sm" placeholder="记录论文的核心观点..."></textarea>
+                                </div>
+                            </div>
+                            <!-- Right Column: Real-time Preview -->
+                            <div class="flex flex-col">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">实时预览</label>
+                                <div class="flex-1 bg-gray-50 border rounded-lg p-4 overflow-y-auto prose prose-sm max-w-none min-h-[300px]" x-html="renderMarkdown(newPaper.notes)">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-8 flex gap-3">
+                            <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-lg font-bold transition-colors shadow-lg">保存记录</button>
+                            <button type="button" @click="showModal = false" class="px-6 py-2.5 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 font-medium">取消</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Modal -->
+        <div x-show="showEditModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+            <div class="flex items-center justify-center min-h-screen p-4">
+                <div @click="showEditModal = false" class="fixed inset-0 bg-black opacity-50 transition-opacity"></div>
+                <div class="bg-white rounded-2xl overflow-hidden shadow-2xl z-50 w-full max-w-4xl transform transition-all">
+                    <div class="px-6 py-4 bg-indigo-600 flex justify-between items-center text-white">
+                        <h3 class="text-xl font-bold">编辑论文记录</h3>
+                        <button @click="showEditModal = false" class="hover:bg-indigo-700 rounded-full p-1">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                    <form @submit.prevent="updatePaper()" class="p-6">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <!-- Left Column: Fields -->
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">论文标题 <span class="text-red-500">*</span></label>
+                                    <input type="text" x-model="editPaper.title" required class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">发表时间</label>
+                                        <input type="text" x-model="editPaper.publishDate" placeholder="例如：2024 或 2024-06" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">作者/机构</label>
+                                        <input type="text" x-model="editPaper.author" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">链接</label>
+                                    <input type="text" x-model="editPaper.link" placeholder="论文链接或DOI" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">相关图片</label>
+                                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-indigo-500 transition-colors cursor-pointer" @click="$refs.editImageInput.click()">
+                                        <input type="file" x-ref="editImageInput" @change="handleEditImageUpload($event)" class="hidden" accept="image/*" multiple>
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 mx-auto text-gray-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                        </svg>
+                                        <p class="text-sm text-gray-500">点击上传图片</p>
+                                        <p class="text-xs text-gray-400 mt-1">支持 JPG, PNG, GIF 格式</p>
+                                    </div>
+                                    <div x-show="editPaper.images.length > 0" class="mt-2 image-grid">
+                                        <template x-for="(image, imgIndex) in editPaper.images" :key="imgIndex">
+                                            <div class="image-item">
+                                                <img :src="image" :alt="'Image ' + (imgIndex + 1)">
+                                                <button type="button" @click.stop="removeEditImage(imgIndex)" class="delete-btn">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">阅读笔记 (Markdown)</label>
+                                    <textarea x-model="editPaper.notes" rows="12" class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none placeholder-gray-400 font-mono text-sm" placeholder="记录论文的核心观点..."></textarea>
+                                </div>
+                            </div>
+                            <!-- Right Column: Real-time Preview -->
+                            <div class="flex flex-col">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">实时预览</label>
+                                <div class="flex-1 bg-gray-50 border rounded-lg p-4 overflow-y-auto prose prose-sm max-w-none min-h-[300px]" x-html="renderMarkdown(editPaper.notes)">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-8 flex gap-3">
+                            <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-lg font-bold transition-colors shadow-lg">更新记录</button>
+                            <button type="button" @click="showEditModal = false" class="px-6 py-2.5 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 font-medium">取消</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Image Modal -->
+        <div x-show="showImageModalFlag" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+            <div class="flex items-center justify-center min-h-screen p-4">
+                <div @click="showImageModalFlag = false" class="fixed inset-0 bg-black opacity-90 transition-opacity"></div>
+                <div class="relative z-50 max-w-4xl max-h-screen">
+                    <button @click="showImageModalFlag = false" class="absolute -top-12 right-0 text-white hover:text-gray-300">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                    <img :src="currentImage" class="max-w-full max-h-screen object-contain" alt="Full size image">
+                </div>
+            </div>
+        </div>
+
+        <script>
+            let md;
+            
+            function formatDate(date) {
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+                const hours = String(date.getHours()).padStart(2, '0');
+                const minutes = String(date.getMinutes()).padStart(2, '0');
+                return `${year}-${month}-${day} ${hours}:${minutes}`;
+            }
+            
+            function paperTracker() {
+                return {
+                    papers: [],
+                    search: '',
+                    showModal: false,
+                    showEditModal: false,
+                    showImageModalFlag: false,
+                    selectedPaper: null,
+                    currentImage: null,
+                    sortBy: 'title',
+                    sortOrder: 'asc',
+                    newPaper: {
+                        title: '',
+                        publishDate: '',
+                        author: '',
+                        link: '',
+                        notes: '',
+                        images: []
+                    },
+                    editPaper: {
+                        id: null,
+                        title: '',
+                        publishDate: '',
+                        author: '',
+                        link: '',
+                        notes: '',
+                        images: []
+                    },
+                    renderMarkdown(text) {
+                        if (!text || text.trim() === '') {
+                            return '<p class="italic text-gray-400">尚无笔记...</p>';
+                        }
+                        try {
+                            if (!md && typeof markdownit !== 'undefined') {
+                                md = markdownit();
+                            }
+                            if (md) {
+                                return md.render(text);
+                            }
+                            console.log('markdown-it not available, showing raw text');
+                            return '<pre style="white-space: pre-wrap;">' + text.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+                        } catch (e) {
+                            console.error('Markdown render error:', e);
+                            return '<pre style="white-space: pre-wrap;">' + text.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>';
+                        }
+                    },
+                    init() {
+                        const saved = localStorage.getItem('papers_data');
+                        if (saved) {
+                            try {
+                                let loadedPapers = JSON.parse(saved);
+                                let needsSave = false;
+                                this.papers = loadedPapers.map(paper => {
+                                    if (!paper.createdAt) {
+                                        needsSave = true;
+                                        return { ...paper, createdAt: formatDate(new Date()), images: paper.images || [] };
+                                    }
+                                    if (!paper.images) {
+                                        needsSave = true;
+                                        return { ...paper, images: [] };
+                                    }
+                                    return paper;
+                                });
+                                if (needsSave) {
+                                    this.save();
+                                }
+                            } catch (e) {
+                                console.error('Failed to load data:', e);
+                                this.papers = [];
+                            }
+                        }
+                    },
+                    exportData() {
+                        const dataStr = JSON.stringify(this.papers, null, 4);
+                        const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+                        const exportFileDefaultName = 'papers_backup_' + new Date().toISOString().split('T')[0] + '.json';
+                        
+                        const linkElement = document.createElement('a');
+                        linkElement.setAttribute('href', dataUri);
+                        linkElement.setAttribute('download', exportFileDefaultName);
+                        linkElement.click();
+                    },
+                    importData(event) {
+                        const file = event.target.files[0];
+                        if (!file) return;
+                        
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            try {
+                                const imported = JSON.parse(e.target.result);
+                                if (Array.isArray(imported)) {
+                                    if (confirm(`将导入 ${imported.length} 条记录，确定继续吗？`)) {
+                                        let addedCount = 0;
+                                        let updatedCount = 0;
+                                        
+                                        imported.forEach(importedPaper => {
+                                            const matchIndex = this.papers.findIndex(existing => 
+                                                this.isPaperContentEqual(existing, importedPaper)
+                                            );
+                                            
+                                            if (matchIndex !== -1) {
+                                                this.papers[matchIndex] = {
+                                                    ...importedPaper,
+                                                    id: this.papers[matchIndex].id,
+                                                    createdAt: this.papers[matchIndex].createdAt
+                                                };
+                                                updatedCount++;
+                                            } else {
+                                                const newPaper = {
+                                                    ...importedPaper,
+                                                    id: Date.now() + Math.random(),
+                                                    createdAt: importedPaper.createdAt || formatDate(new Date()),
+                                                    images: importedPaper.images || []
+                                                };
+                                                this.papers.unshift(newPaper);
+                                                addedCount++;
+                                            }
+                                        });
+                                        
+                                        this.save();
+                                        alert(`导入成功！\n更新: ${updatedCount} 条\n新增: ${addedCount} 条`);
+                                    }
+                                } else {
+                                    alert('文件格式错误：应为 JSON 数组');
+                                }
+                            } catch (err) {
+                                alert('解析文件失败');
+                            }
+                        };
+                        reader.readAsText(file);
+                    },
+                    isPaperContentEqual(a, b) {
+                        return a.title === b.title && 
+                               a.publishDate === b.publishDate && 
+                               a.author === b.author && 
+                               a.link === b.link && 
+                               a.notes === b.notes;
+                    },
+                    get filteredPapers() {
+                        let result = this.papers;
+                        
+                        if (this.search) {
+                            const q = this.search.toLowerCase();
+                            result = result.filter(p => 
+                                (p.title && p.title.toLowerCase().includes(q)) || 
+                                (p.author && p.author.toLowerCase().includes(q)) ||
+                                (p.notes && p.notes.toLowerCase().includes(q))
+                            );
+                        }
+                        
+                        result.sort((a, b) => {
+                            let valA = (a[this.sortBy] || '').toString().toLowerCase();
+                            let valB = (b[this.sortBy] || '').toString().toLowerCase();
+                            
+                            if (valA < valA) return this.sortOrder === 'asc' ? -1 : 1;
+                            if (valA > valB) return this.sortOrder === 'asc' ? 1 : -1;
+                            return 0;
+                        });
+                        
+                        return result;
+                    },
+                    toggleSort(field) {
+                        if (this.sortBy === field) {
+                            this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+                        } else {
+                            this.sortBy = field;
+                            this.sortOrder = 'asc';
+                        }
+                    },
+                    handleImageUpload(event) {
+                        const files = event.target.files;
+                        if (!files || files.length === 0) return;
+                        
+                        Array.from(files).forEach(file => {
+                            const reader = new FileReader();
+                            reader.onload = (e) => {
+                                this.newPaper.images.push(e.target.result);
+                            };
+                            reader.readAsDataURL(file);
+                        });
+                        
+                        event.target.value = '';
+                    },
+                    handleEditImageUpload(event) {
+                        const files = event.target.files;
+                        if (!files || files.length === 0) return;
+                        
+                        Array.from(files).forEach(file => {
+                            const reader = new FileReader();
+                            reader.onload = (e) => {
+                                this.editPaper.images.push(e.target.result);
+                            };
+                            reader.readAsDataURL(file);
+                        });
+                        
+                        event.target.value = '';
+                    },
+                    removeImage(index) {
+                        this.newPaper.images.splice(index, 1);
+                    },
+                    removeEditImage(index) {
+                        this.editPaper.images.splice(index, 1);
+                    },
+                    showImageModal(image) {
+                        this.currentImage = image;
+                        this.showImageModalFlag = true;
+                    },
+                    addPaper() {
+                        const now = new Date();
+                        this.papers.unshift({
+                            ...this.newPaper, 
+                            id: Date.now(),
+                            createdAt: formatDate(now)
+                        });
+                        this.save();
+                        this.showModal = false;
+                        this.resetNewPaper();
+                        this.selectedPaper = this.papers[0];
+                        this.renderMath();
+                    },
+                    updatePaper() {
+                        const index = this.papers.findIndex(p => p.id === this.editPaper.id);
+                        if (index !== -1) {
+                            this.papers[index] = {
+                                ...this.editPaper,
+                                createdAt: this.papers[index].createdAt
+                            };
+                            this.selectedPaper = this.papers[index];
+                            this.save();
+                            this.showEditModal = false;
+                            this.renderMath();
+                        }
+                    },
+                    deletePaper(index) {
+                        if (confirm('确定要删除这条记录吗？')) {
+                            const paperToDelete = this.filteredPapers[index];
+                            this.papers = this.papers.filter(p => p !== paperToDelete);
+                            this.save();
+                            if (this.selectedPaper === paperToDelete) {
+                                this.selectedPaper = null;
+                            }
+                        }
+                    },
+                    save() {
+                        localStorage.setItem('papers_data', JSON.stringify(this.papers));
+                    },
+                    renderMath() {
+                        this.$nextTick(() => {
+                            if (window.MathJax && window.MathJax.typesetPromise) {
+                                window.MathJax.typesetPromise();
+                            }
+                        });
+                    },
+                    resetNewPaper() {
+                        this.newPaper = {
+                            title: '',
+                            publishDate: '',
+                            author: '',
+                            link: '',
+                            notes: '',
+                            images: []
+                        };
+                    }
+                }
+            }
+        </script>
+        <div x-effect="if (selectedPaper) { $nextTick(() => { if (window.MathJax && window.MathJax.typesetPromise) window.MathJax.typesetPromise(); }) }"></div>
+        <div x-effect="if (newPaper.notes) { $nextTick(() => { if (window.MathJax && window.MathJax.typesetPromise) window.MathJax.typesetPromise(); }) }"></div>
+        <div x-effect="if (showEditModal) { editPaper = {...selectedPaper, images: selectedPaper ? (selectedPaper.images || []) : []}; $nextTick(() => { if (window.MathJax && window.MathJax.typesetPromise) window.MathJax.typesetPromise(); }) }"></div>
+    </body>
+</html>
